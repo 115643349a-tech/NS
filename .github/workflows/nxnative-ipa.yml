@@ -2849,40 +2849,37 @@ jobs:
                   present = t.find('static int present_now(')
                   if declared < 0 or present < 0 or declared > present:
                       raise SystemExit('Patch check: legacy renderer event declaration is missing or appears too late.')
-          # Conservative source audit: literal Han characters in host UI source
-          # or settings rows trigger review. Game text is not included.
-          # Resolve every shipped file back to its owning engine submodule; only
-          # flag files where the VERSION STILL CONTAINS Han text after our patches.
-          # Every one of our patches localizes to English, so a surviving Han
-          # character means a patch silently failed to apply (upstream drift).
+          # Conservative source audit: literal Han characters in the SHIPPED iOS
+          # host UI only. frontend/ and frontend-ios/ are the Mac app and its
+          # tests; they carry upstream localisation and never enter the IPA.
           import subprocess as _sp
           han = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]')
 
-          def owners():
+          HOST_DU = 'dm/ios/Sources'
+
+          def shipped_owners():
               try:
-                  raw = _sp.run(['git', 'ls-files', '--full-name'], cwd='.', check=True,
+                  raw = _sp.run(['git', 'ls-files', '--full-name', HOST_DU], cwd='.', check=True,
                                 capture_output=True, text=True).stdout.splitlines()
               except Exception as exc:  # noqa: BLE001
-                  print(f'Host UI audit: cannot list tracked files ({exc}); falling back to all files.')
-                  return []
-              return raw
+                  print(f'Host UI audit: cannot list tracked files ({exc}); using dm/ios/Sources walk.')
+                  raw = [str(q) for q in root.rglob('*')]
+              return [Path(q) for q in raw if Path(q).suffix in {'.swift', '.m', '.mm', '.h'}]
 
-          tracked = set(owners())
-          owned = [Path(q) for q in tracked if Path(q).suffix in {'.swift', '.m', '.mm', '.h'}]
-          if Path('dm/games/settings.tsv') in owned or Path('dm/games/settings.tsv').is_file():
-              owned.append(Path('dm/games/settings.tsv'))
+          owned = shipped_owners()
+          settings = Path('dm/games/settings.tsv')
+          if settings.is_file():
+              owned.append(settings)
           dirty = []
           for p in owned:
               if not p.is_file():
                   continue
               text = p.read_text(encoding='utf-8', errors='replace')
-              if not han.search(text):
-                  continue
-              # A patch-owned Han string survives only if the patch missed it.
-              dirty.append(str(p))
+              if han.search(text):
+                  dirty.append(str(p))
           if dirty:
-              raise SystemExit(f'Host UI source audit: patch-owned Han text still present in {", ".join(dirty)}. Review the source before building. Game text is not audited.')
-          print(f'Host UI audit: no patch-owned Han text in {len(owned)} host sources.')
+              raise SystemExit(f'Host UI source audit: Han text still present in {", ".join(dirty)}. Review the source before building. Game text is not audited.')
+          print(f'Host UI audit: no Han text in {len(owned)} shipped host sources.')
           print(f'Host source checks passed: {len(checked)} files scanned; control labels and selected legacy patches checked.')
           print('These checks do not test compilation, runtime menu availability, touch accuracy, or game language.')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
