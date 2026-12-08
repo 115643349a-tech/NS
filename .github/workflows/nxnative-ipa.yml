@@ -2880,7 +2880,7 @@ jobs:
           if dirty:
               raise SystemExit(f'Host UI source audit: Han text still present in {", ".join(dirty)}. Review the source before building. Game text is not audited.')
           print(f'Host UI audit: no Han text in {len(owned)} shipped host sources.')
-          print(f'Host source checks passed: {len(checked)} files scanned; control labels and selected legacy patches checked.')
+          print(f'Host source checks passed: {len(owned)} files scanned; control labels and selected legacy patches checked.')
           print('These checks do not test compilation, runtime menu availability, touch accuracy, or game language.')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
               f.write('## Host source checks\n- Control labels and selected patch markers found; host UI sources scanned for literal Han characters.\n- Not a device test or a guarantee about game text, escaped strings, all resources, or touch behaviour.\n\n')
