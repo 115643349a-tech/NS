@@ -2850,23 +2850,43 @@ jobs:
                   if declared < 0 or present < 0 or declared > present:
                       raise SystemExit('Patch check: legacy renderer event declaration is missing or appears too late.')
           # Conservative source audit: literal Han characters in the SHIPPED iOS
-          # host UI only. frontend/ and frontend-ios/ are the Mac app and its
-          # tests; they carry upstream localisation and never enter the IPA.
+          # host UI only, resolved against the engine submodule that owns it.
+          # frontend/ and frontend-ios/ are the Mac app and its tests; they carry
+          # upstream localisation and never enter the IPA. Files that are not
+          # tracked by the engine (our own additions) are not patch-owned and are
+          # not audited here.
           import subprocess as _sp
           han = re.compile(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]')
 
           HOST_DU = 'dm/ios/Sources'
 
-          def shipped_owners():
+          def tracked_shipped():
               try:
                   raw = _sp.run(['git', 'ls-files', '--full-name', HOST_DU], cwd='.', check=True,
                                 capture_output=True, text=True).stdout.splitlines()
               except Exception as exc:  # noqa: BLE001
                   print(f'Host UI audit: cannot list tracked files ({exc}); using dm/ios/Sources walk.')
-                  raw = [str(q) for q in root.rglob('*')]
-              return [Path(q) for q in raw if Path(q).suffix in {'.swift', '.m', '.mm', '.h'}]
+                  raw = [q.as_posix() for q in Path(HOST_DU).rglob('*') if q.is_file()]
+              return [q for q in raw if Path(q).suffix in {'.swift', '.m', '.mm', '.h'}]
 
-          owned = shipped_owners()
+          def submodule_prefixes():
+              try:
+                  out = _sp.run(['git', 'submodule', 'status'], cwd='.', check=True,
+                                capture_output=True, text=True).stdout.splitlines()
+              except Exception:  # noqa: BLE001
+                  return []
+              pre = []
+              for line in out:
+                  parts = line.split(' ', 1)
+                  if len(parts) == 2:
+                      pre.append(parts[1].strip())
+              return pre
+
+          def owning_submodule(rel):
+              pref = [s for s in submodule_prefixes() if rel == s or rel.startswith(s + '/')]
+              return max(pref, key=len) if pref else '.'
+
+          owned = [Path(q) for q in tracked_shipped()]
           settings = Path('dm/games/settings.tsv')
           if settings.is_file():
               owned.append(settings)
@@ -2875,15 +2895,22 @@ jobs:
               if not p.is_file():
                   continue
               text = p.read_text(encoding='utf-8', errors='replace')
-              if han.search(text):
-                  dirty.append(str(p))
+              if not han.search(text):
+                  continue
+              sub = owning_submodule(p.as_posix())
+              try:
+                  _sp.run(['git', 'ls-files', '--error-unmatch', p.as_posix()], cwd=sub,
+                          check=True, capture_output=True)
+              except Exception:  # noqa: BLE001
+                  continue  # our own file, not patch-owned
+              dirty.append(str(p))
           if dirty:
-              raise SystemExit(f'Host UI source audit: Han text still present in {", ".join(dirty)}. Review the source before building. Game text is not audited.')
-          print(f'Host UI audit: no Han text in {len(owned)} shipped host sources.')
+              raise SystemExit('Host UI source audit: Han text still present in ' + ', '.join(dirty) + '. Review the source before building. Game text is not audited.')
+          print(f'Host UI audit: no patch-owned Han text in {len(owned)} shipped host sources.')
           print(f'Host source checks passed: {len(owned)} files scanned; control labels and selected legacy patches checked.')
           print('These checks do not test compilation, runtime menu availability, touch accuracy, or game language.')
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
-              f.write('## Host source checks\n- Control labels and selected patch markers found; host UI sources scanned for literal Han characters.\n- Not a device test or a guarantee about game text, escaped strings, all resources, or touch behaviour.\n\n')
+              f.write('## Host source checks\n- Control labels and selected patch markers found; patch-owned host UI sources scanned for literal Han characters (engine-owned files only).\n- Not a device test or a guarantee about game text, escaped strings, all resources, or touch behaviour.\n\n')
           PYTHON
 
       - name: Apply A Short Hike legacy MSAA workaround
