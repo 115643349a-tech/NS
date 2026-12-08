@@ -1,0 +1,51 @@
+name: Build nxdt_rw_poc.nro
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    container:
+      image: devkitpro/devkita64
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build PoC NRO
+        id: build
+        continue-on-error: true
+        run: |
+          chmod +x ./build.sh
+          ./build.sh --noconfirm
+
+      - name: Clone libnx and retry
+        if: ${{ steps.build.outcome == 'failure' }}
+        uses: actions/checkout@v4
+        with:
+          repository: switchbrew/libnx
+          path: libnx
+          submodules: recursive
+
+      - name: Install latest libnx and rebuild
+        if: ${{ steps.build.outcome == 'failure' }}
+        run: |
+          cd "$GITHUB_WORKSPACE/libnx"
+          make install -j8
+          cd "$GITHUB_WORKSPACE"
+          ./build.sh --noconfirm
+
+      - name: Upload NRO
+        uses: actions/upload-artifact@v4
+        with:
+          name: nxdt_rw_poc.nro
+          path: code_templates/tmp/nxdt_rw_poc.nro
+          if-no-files-found: error
