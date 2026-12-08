@@ -20,32 +20,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure git
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          echo "branch=$(git -C "$GITHUB_WORKSPACE" rev-parse --abbrev-ref HEAD)"
+          echo "commit=$(git -C "$GITHUB_WORKSPACE" rev-parse --short HEAD)"
+
+      - name: Install latest libnx
+        run: |
+          git config --global --add safe.directory "*"
+          git clone --depth 1 --recurse-submodules https://github.com/switchbrew/libnx.git /tmp/libnx
+          make -C /tmp/libnx install -j8
+          ls -la /opt/devkitpro/libnx/lib/libnx.a
+
       - name: Build PoC NRO
-        id: build
-        continue-on-error: true
         run: |
           chmod +x ./build.sh
-          ./build.sh --noconfirm
-
-      - name: Clone libnx and retry
-        if: ${{ steps.build.outcome == 'failure' }}
-        uses: actions/checkout@v4
-        with:
-          repository: switchbrew/libnx
-          path: libnx
-          submodules: recursive
-
-      - name: Install latest libnx and rebuild
-        if: ${{ steps.build.outcome == 'failure' }}
-        run: |
-          cd "$GITHUB_WORKSPACE/libnx"
-          make install -j8
-          cd "$GITHUB_WORKSPACE"
           ./build.sh --noconfirm
 
       - name: Upload NRO
         uses: actions/upload-artifact@v4
         with:
-          name: nxdt_rw_poc.nro
-          path: code_templates/tmp/nxdt_rw_poc.nro
+          name: nxdt_rw_poc
+          path: |
+            code_templates/tmp/nxdt_rw_poc.nro
+            code_templates/tmp/nxdt_rw_poc.elf
           if-no-files-found: error
